@@ -155,6 +155,7 @@ A video describing how to use the package can be seen on YouTube at <http://www.
 * fe:	Filter effects
 * funnel:	Funnel from transparent circles
 * gradient:	Linear and radial gradients
+* gradientuser:	Canvas-coordinate (userSpaceOnUse) gradients shared across shapes
 * html5logo:	HTML5 logo with draggable elements
 * imfade:	Show image fading
 * lewitt:	Version of Sol Lewitt's Wall Drawing 91
@@ -520,8 +521,51 @@ is used to specify inputs and results for filter effects
   The stop color sequence defined in sc.
   Coordinates are expressed as percentages.
   <http://www.w3.org/TR/SVG11/pservers.html#RadialGradients>
-  
+
   ![RadialGradient](http://farm2.static.flickr.com/1302/5187954065_7ddba7b819.jpg)
+
+### Canvas-coordinate gradients ###
+
+The methods above use objectBoundingBox units (percentages of each object's
+bounding box), so one gradient stretches differently for every shape, and a
+skewed gradient needs hand-written XML. The `*User` methods write
+`gradientUnits="userSpaceOnUse"` with floating point canvas coordinates, so a
+gradient shared by shapes of different sizes paints the same canvas-space
+gradient for all of them, and an optional affine `gradientTransform` can skew
+or scale it:
+
+	LinearGradientUser(id string, x1, y1, x2, y2 float64, sc []GradientStop, gt *Affine, spread SpreadMethod) error
+	RadialGradientUser(id string, cx, cy, r, fx, fy float64, sc []GradientStop, gt *Affine, spread SpreadMethod) error
+
+	GradientStop{Offset float64, Color string, Opacity float64}
+  a stop color: Offset is a percentage (0-100), Opacity is 0-1.
+  Out-of-range values are clamped and out-of-order offsets are raised to
+  their predecessor, per SVG; non-finite values are errors.
+
+	Affine{A, B, C, D, E, F float64}
+  the `matrix(A B C D E F)` gradientTransform; a nil *Affine omits it.
+
+	SpreadPad, SpreadRepeat, SpreadReflect
+  the spreadMethod; the zero SpreadMethod means SpreadPad.
+
+Every argument is validated before any bytes are written: a non-XML id, a
+non-finite coordinate or stop value, a singular or non-finite transform, an
+unknown spread method, or a negative radius returns a `*GradientError` and
+writes nothing. The error unwraps to `ErrNonFiniteCoordinate`,
+`ErrSingularTransform`, `ErrInvalidSpread`, `ErrInvalidGradientID`,
+`ErrInvalidGradientStop` or `ErrNegativeRadius`, so `errors.Is` can classify
+it. The existing percentage methods are unchanged.
+
+	defs := []svg.GradientStop{
+		{Offset: 0, Color: "#ff0000", Opacity: 1},
+		{Offset: 100, Color: "#00ff00", Opacity: 1},
+	}
+	// One canvas gradient from x=0 to x=600, shared by rects of any width.
+	canvas.LinearGradientUser("ramp", 0, 0, 600, 0, defs, nil, svg.SpreadPad)
+	canvas.Rect(0, 0, 300, 100, "fill:url(#ramp)")
+	canvas.Rect(0, 100, 600, 100, "fill:url(#ramp)")
+
+See the gradientuser command for a complete example.
 
 ### Animation ###
 

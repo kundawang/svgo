@@ -112,6 +112,22 @@ The Offcolor type:
 
 is used to specify the offset, color, and opacity of stop colors in linear and radial gradients
 
+The GradientStop and Affine types, with the SpreadPad, SpreadRepeat, and
+SpreadReflect spread methods, are used by LinearGradientUser and
+RadialGradientUser. Those methods write gradientUnits="userSpaceOnUse" so a
+gradient can be shared by shapes of different sizes, with optional floating
+point coordinates, an affine gradientTransform, and a validated error return.
+
+	type GradientStop struct {
+		Offset  float64
+		Color   string
+		Opacity float64
+	}
+
+	type Affine struct {
+		A, B, C, D, E, F float64
+	}
+
 The Filterspec type:
 
 	type Filterspec struct {

@@ -479,6 +479,35 @@ is used to specify inputs and results for filter effects
   
   ![RadialGradient](http://farm2.static.flickr.com/1302/5187954065_7ddba7b819.jpg)
 
+### Canvas-coordinate gradients ###
+
+The methods above use objectBoundingBox units (percentages of each object's
+bounding box). The `*User` methods write `gradientUnits="userSpaceOnUse"` with
+floating point canvas coordinates and an optional affine `gradientTransform`,
+so a gradient shared by shapes of different sizes paints the same canvas-space
+gradient for all of them. Attribute values honour the SVG's `Decimals`
+precision.
+
+	LinearGradientUser(id string, x1, y1, x2, y2 float64, sc []GradientStop, gt *Affine, spread SpreadMethod) error
+	RadialGradientUser(id string, cx, cy, r, fx, fy float64, sc []GradientStop, gt *Affine, spread SpreadMethod) error
+
+	GradientStop{Offset float64, Color string, Opacity float64}
+  a stop color: Offset is a percentage (0-100), Opacity is 0-1. Out-of-range
+  values are clamped and out-of-order offsets are raised to their predecessor;
+  non-finite values are errors.
+
+	Affine{A, B, C, D, E, F float64}
+  the `matrix(A B C D E F)` gradientTransform; a nil *Affine omits it.
+
+	SpreadPad, SpreadRepeat, SpreadReflect
+  the spreadMethod; the zero SpreadMethod means SpreadPad.
+
+Validation completes before anything is written: a non-XML id, a non-finite
+coordinate or stop value, a singular transform, an unknown spread method or a
+negative radius returns a `*GradientError` and writes nothing. It unwraps to
+`ErrNonFiniteCoordinate`, `ErrSingularTransform`, `ErrInvalidSpread`,
+`ErrInvalidGradientID`, `ErrInvalidGradientStop` or `ErrNegativeRadius`.
+
 ### Animation ###
 
 	Animate(link, attr string, from, to float64, duration float64, repeat float64, s ...string)
