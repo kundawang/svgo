@@ -34,6 +34,7 @@ import (
 // SVG defines the location of the generated SVG
 type SVG struct {
 	Writer io.Writer
+	err    error // first error encountered writing to Writer; sticky for the life of the SVG
 }
 
 // Offcolor defines the offset and color for gradients
@@ -62,18 +63,42 @@ const (
 )
 
 // New is the SVG constructor, specifying the io.Writer where the generated SVG is written.
-func New(w io.Writer) *SVG { return &SVG{w} }
+func New(w io.Writer) *SVG { return &SVG{Writer: w} }
+
+// Write implements io.Writer on the SVG, forwarding to the underlying Writer.
+// The first write error (including a short write) is recorded and returned;
+// once an error has been recorded, no further bytes are passed to the
+// underlying Writer and the recorded error is returned instead.
+func (svg *SVG) Write(p []byte) (int, error) {
+	if svg.err != nil {
+		return 0, svg.err
+	}
+	n, err := svg.Writer.Write(p)
+	if err == nil && n < len(p) {
+		err = io.ErrShortWrite
+	}
+	if err != nil {
+		svg.err = err
+	}
+	return n, err
+}
+
+// Err returns the first error encountered while writing to the underlying
+// Writer, or nil if every write so far has succeeded. The error state is
+// sticky: it is retained for the life of the SVG, across repeated End calls
+// and across multiple documents written to the same SVG.
+func (svg *SVG) Err() error { return svg.err }
 
 func (svg *SVG) print(a ...interface{}) (n int, errno error) {
-	return fmt.Fprint(svg.Writer, a...)
+	return fmt.Fprint(svg, a...)
 }
 
 func (svg *SVG) println(a ...interface{}) (n int, errno error) {
-	return fmt.Fprintln(svg.Writer, a...)
+	return fmt.Fprintln(svg, a...)
 }
 
 func (svg *SVG) printf(format string, a ...interface{}) (n int, errno error) {
-	return fmt.Fprintf(svg.Writer, format, a...)
+	return fmt.Fprintf(svg, format, a...)
 }
 
 func (svg *SVG) genattr(ns []string) {
@@ -124,8 +149,14 @@ func (svg *SVG) Startraw(ns ...string) {
 	svg.genattr(ns)
 }
 
-// End the SVG document
-func (svg *SVG) End() { svg.println("</svg>") }
+// End the SVG document. It returns the first write error encountered while
+// generating the document (including the closing tag itself), so a nil return
+// confirms the document was written successfully. If an error was recorded
+// earlier, the closing tag is not written and the recorded error is returned.
+func (svg *SVG) End() error {
+	svg.println("</svg>")
+	return svg.err
+}
 
 // linkembed defines an element with a specified type,
 // (for example "application/javascript", or "text/css").
@@ -212,7 +243,7 @@ func (svg *SVG) Group(s ...string) { svg.printf("<g %s\n", endstyle(s, `>`)) }
 // Gid begins a group, with the specified id
 func (svg *SVG) Gid(s string) {
 	svg.print(`<g id="`)
-	xml.Escape(svg.Writer, []byte(s))
+	xml.Escape(svg, []byte(s))
 	svg.println(`">`)
 }
 
@@ -272,7 +303,7 @@ func (svg *SVG) Title(s string) { svg.tt("title", s) }
 // Standard Reference: http://www.w3.org/TR/SVG11/linking.html#Links
 func (svg *SVG) Link(href string, title string) {
 	svg.printf("<a xlink:href=\"%s\" xlink:title=\"", href)
-	xml.Escape(svg.Writer, []byte(title))
+	xml.Escape(svg, []byte(title))
 	svg.println("\">")
 }
 
@@ -407,7 +438,7 @@ func (svg *SVG) Image(x int, y int, w int, h int, link string, s ...string) {
 // Standard Reference: http://www.w3.org/TR/SVG11/text.html#TextElement
 func (svg *SVG) Text(x int, y int, t string, s ...string) {
 	svg.printf(`<text %s %s`, loc(x, y), endstyle(s, ">"))
-	xml.Escape(svg.Writer, []byte(t))
+	xml.Escape(svg, []byte(t))
 	svg.println(`</text>`)
 }
 
@@ -415,7 +446,7 @@ func (svg *SVG) Text(x int, y int, t string, s ...string) {
 // Standard Reference: http://www.w3.org/TR/SVG11/text.html#TextPathElement
 func (svg *SVG) Textpath(t string, pathid string, s ...string) {
 	svg.printf("<text %s<textPath xlink:href=\"%s\">", endstyle(s, ">"), pathid)
-	xml.Escape(svg.Writer, []byte(t))
+	xml.Escape(svg, []byte(t))
 	svg.println(`</textPath></text>`)
 }
 
@@ -945,7 +976,7 @@ func endstyle(s []string, endtag string) string {
 // tt creates a xml element, tag containing s
 func (svg *SVG) tt(tag string, s string) {
 	svg.print("<" + tag + ">")
-	xml.Escape(svg.Writer, []byte(s))
+	xml.Escape(svg, []byte(s))
 	svg.println("</" + tag + ">")
 }
 
